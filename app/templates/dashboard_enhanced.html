@@ -726,7 +726,7 @@
                 if (Array.isArray(items)) {
                     const mapped = items.map(n => ({
                             id: n.id || Math.random().toString(36).slice(2),
-                            title: n.title || 'Slack Message',
+                            title: n.title || 'Slack Message', 
                             content: n.content || '',
                             platform: 'slack',
                             priority: n.priority || 'medium',
