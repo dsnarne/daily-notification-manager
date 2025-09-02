@@ -38,24 +38,62 @@ class Settings(BaseSettings):
     
     # Slack settings
     slack_user_token: str = ""
+    slack_client_id: str = ""
+    slack_client_secret: str = ""
+    
+    # Dynamic base URL configuration
+    base_url: str = ""  # Will be auto-detected or set via environment
     
     # Anthropic API
     anthropic_api_key: str = ""
     
+    # OAuth URLs
+    google_oauth_url: str = "https://accounts.google.com/o/oauth2/auth"
+    google_token_url: str = "https://oauth2.googleapis.com/token"
+    slack_oauth_url: str = "https://slack.com/oauth/v2/authorize"
+    slack_token_url: str = "https://slack.com/api/oauth.v2.access"
+    
     # Scheduler settings
     notification_check_interval: int = 60  # seconds
     
-    # Email providers configuration
+    # Email providers configuration (redirect URIs will be set dynamically)
     email_providers: Dict[str, Dict[str, Any]] = {
         "gmail": {
             "scopes": ["https://www.googleapis.com/auth/gmail.readonly", "https://www.googleapis.com/auth/gmail.send"],
-            "redirect_uri": "http://localhost:8000/auth/gmail/callback"
+            "redirect_path": "/auth/google/callback"
         },
         "outlook": {
             "scopes": ["https://graph.microsoft.com/Mail.Read", "https://graph.microsoft.com/Mail.Send"],
-            "redirect_uri": "http://localhost:8000/auth/outlook/callback"
+            "redirect_path": "/auth/outlook/callback"
         }
     }
+    
+    def get_redirect_uri(self, provider: str) -> str:
+        """Generate dynamic redirect URI based on current environment"""
+        if not self.base_url:
+            # Auto-detect base URL from environment
+            import os
+            if os.getenv("RAILWAY_ENVIRONMENT"):
+                # Running on Railway
+                domain = os.getenv("RAILWAY_PUBLIC_DOMAIN") or os.getenv("RAILWAY_STATIC_URL")
+                if domain:
+                    self.base_url = f"https://{domain}"
+                else:
+                    # Fallback for Railway
+                    self.base_url = "https://daily-notification-manager-production.up.railway.app"
+            else:
+                # Local development - use localhost instead of 0.0.0.0 for OAuth compatibility
+                localhost_host = "localhost" if self.host == "0.0.0.0" else self.host
+                self.base_url = f"http://{localhost_host}:{self.port}"
+        
+        if provider == "google":
+            return f"{self.base_url}/auth/google/callback"
+        elif provider == "slack":
+            return f"{self.base_url}/auth/slack/callback"
+        elif provider in self.email_providers:
+            return f"{self.base_url}{self.email_providers[provider]['redirect_path']}"
+        else:
+            raise ValueError(f"Unknown provider: {provider}")
     
     # Slack configuration
     slack_event_types: List[str] = [

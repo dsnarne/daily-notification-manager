@@ -3,7 +3,7 @@ Main API router for DaiLY Notification Manager
 """
 
 from fastapi import APIRouter
-from . import integrations, notifications, users, rules, preferences, assistant, context
+from . import integrations, notifications, users, rules, preferences, assistant, context, auth
 
 api_router = APIRouter()
 
@@ -15,6 +15,7 @@ api_router.include_router(rules.router, prefix="/rules", tags=["rules"])
 api_router.include_router(preferences.router, prefix="/preferences", tags=["preferences"])
 api_router.include_router(assistant.router, prefix="/assistant", tags=["assistant"])
 api_router.include_router(context.router, prefix="/context", tags=["context"])
+api_router.include_router(auth.router, tags=["authentication"])
 
 # Conditionally include MCP routes if the dependency is available
 try:
