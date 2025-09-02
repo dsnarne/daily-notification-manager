@@ -150,7 +150,7 @@ async def slack_oauth():
     return RedirectResponse(url=oauth_url)
 
 @router.get("/google/callback")
-async def google_callback(code: str, state: str, error: Optional[str] = None):
+async def google_callback(code: str, state: str, error: Optional[str] = None, db: Session = Depends(get_db)):
     """Handle Google OAuth callback"""
     if error:
         return HTMLResponse(f"<h1>Authentication Error</h1><p>{error}</p>")
@@ -187,6 +187,61 @@ async def google_callback(code: str, state: str, error: Optional[str] = None):
             user_response.raise_for_status()
             user_info = user_response.json()
             
+            # Persist user and integration tokens server-side
+            try:
+                from app.core.database import User as UserModel, Integration as IntegrationModel
+                # Find or create user
+                user_email = user_info.get('email') or ''
+                if not user_email:
+                    raise HTTPException(status_code=400, detail="No email returned by Google userinfo endpoint")
+                user = db.query(UserModel).filter(UserModel.email == user_email).first()
+                if not user:
+                    username = user_email.split('@')[0]
+                    user = UserModel(
+                        username=username,
+                        email=user_email,
+                        hashed_password="oauth"
+                    )
+                    db.add(user)
+                    db.commit()
+                    db.refresh(user)
+                
+                # Upsert Gmail integration for this user
+                integration = (
+                    db.query(IntegrationModel)
+                    .filter(
+                        IntegrationModel.user_id == user.id,
+                        IntegrationModel.platform == "email",
+                        IntegrationModel.name == "Gmail Integration"
+                    )
+                    .first()
+                )
+                # Preserve existing refresh_token if Google doesn't return it (subsequent consents)
+                existing_config = integration.config if integration else {}
+                refresh_token = tokens.get("refresh_token") or (existing_config.get("refresh_token") if isinstance(existing_config, dict) else None)
+                gmail_config = {
+                    "provider": "gmail",
+                    "client_id": settings.gmail_client_id,
+                    "client_secret": settings.gmail_client_secret,
+                    "refresh_token": refresh_token
+                }
+                if integration:
+                    integration.config = gmail_config
+                else:
+                    integration = IntegrationModel(
+                        user_id=user.id,
+                        platform="email",
+                        name="Gmail Integration",
+                        config=gmail_config,
+                        is_active=True
+                    )
+                    db.add(integration)
+                db.commit()
+            except Exception as persist_err:
+                # Log but do not block user success page
+                import logging
+                logging.getLogger(__name__).error(f"Failed to persist OAuth tokens: {persist_err}")
+
             # Clean up state
             del oauth_states[state]
             
