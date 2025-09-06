@@ -42,6 +42,16 @@ async def create_integration(
             detail=f"Failed to create integration: {str(e)}"
         )
 
+@router.get("/connected", response_model=Dict[str, Any])
+async def connected_integrations(db: Session = Depends(get_db)):
+    """Return whether any real (persisted) integrations exist and their count."""
+    try:
+        count = db.query(IntegrationModel).count()
+        return {"connected": count > 0, "count": count}
+    except Exception as e:
+        logger.error(f"Failed to check connected integrations: {e}")
+        return {"connected": False, "count": 0}
+
 @router.get("/", response_model=List[Dict[str, Any]])
 async def list_integrations(
     platform: str = None,

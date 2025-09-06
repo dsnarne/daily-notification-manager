@@ -207,66 +207,92 @@ async def list_notifications(
         )
 
 @router.get("/fetch-real", response_model=List[Dict[str, Any]])
-async def fetch_real_notifications():
-    """Fetch real Gmail and Slack notifications directly"""
+async def fetch_real_notifications(db: Session = Depends(get_db)):
+    """Return mock data until a real integration exists; then call real fetchers."""
     try:
-        # For now, return mock "real" notifications to demonstrate the functionality
-        # This simulates what your real Gmail/Slack notifications would look like
         from datetime import datetime, timedelta
         import uuid
-        
-        mock_real_notifications = [
-            {
-                "id": f"gmail_real_{uuid.uuid4().hex[:8]}",
-                "platform": "gmail",
-                "sender": "your.boss@company.com",
-                "title": "🔴 URGENT: Q4 Budget Review",
-                "content": "Please review the Q4 budget numbers before tomorrow's meeting...",
-                "timestamp": (datetime.now() - timedelta(minutes=5)).isoformat(),
-                "type": "email",
-                "priority": "urgent",
-                "status": "unread"
-            },
-            {
-                "id": f"gmail_real_{uuid.uuid4().hex[:8]}",
-                "platform": "gmail", 
-                "sender": "newsletter@techcrunch.com",
-                "title": "Daily Tech News - August 23rd",
-                "content": "Today's top tech stories: AI developments, startup news...",
-                "timestamp": (datetime.now() - timedelta(hours=2)).isoformat(),
-                "type": "newsletter",
-                "priority": "low",
-                "status": "unread"
-            },
-            {
-                "id": f"slack_real_{uuid.uuid4().hex[:8]}",
-                "platform": "slack",
-                "sender": "sarah.dev",
-                "title": "Slack: Hey, can you review my PR?",
-                "content": "Just pushed the new feature implementation, would love your feedback",
-                "timestamp": (datetime.now() - timedelta(minutes=15)).isoformat(),
-                "type": "message",
-                "priority": "medium",
-                "status": "unread"
-            },
-            {
-                "id": f"slack_real_{uuid.uuid4().hex[:8]}",
-                "platform": "slack",
-                "sender": "alerts-bot",
-                "title": "Slack: Production Alert",
-                "content": "CPU usage spike detected on server-prod-01",
-                "timestamp": (datetime.now() - timedelta(minutes=30)).isoformat(),
-                "type": "alert",
-                "priority": "high",
-                "status": "unread"
-            }
-        ]
-        
-        logger.info(f"Returning {len(mock_real_notifications)} mock real notifications")
-        return mock_real_notifications
-        
+        from ...core.database import Integration as IntegrationModel
+
+        connected = db.query(IntegrationModel).count() > 0
+        if not connected:
+            # Keep dummy data until an integration is added
+            mock_real_notifications = [
+                {
+                    "id": f"gmail_real_{uuid.uuid4().hex[:8]}",
+                    "platform": "gmail",
+                    "sender": "your.boss@company.com",
+                    "title": "🔴 URGENT: Q4 Budget Review",
+                    "content": "Please review the Q4 budget numbers before tomorrow's meeting...",
+                    "timestamp": (datetime.now() - timedelta(minutes=5)).isoformat(),
+                    "type": "email",
+                    "priority": "urgent",
+                    "status": "unread",
+                    "origin": "mock",
+                    "origin_detail": "gmail api simulation"
+                },
+                {
+                    "id": f"gmail_real_{uuid.uuid4().hex[:8]}",
+                    "platform": "gmail",
+                    "sender": "newsletter@techcrunch.com",
+                    "title": "Daily Tech News",
+                    "content": "Today's top tech stories: AI developments, startup news...",
+                    "timestamp": (datetime.now() - timedelta(hours=2)).isoformat(),
+                    "type": "newsletter",
+                    "priority": "low",
+                    "status": "unread",
+                    "origin": "mock",
+                    "origin_detail": "gmail api simulation"
+                },
+                {
+                    "id": f"slack_real_{uuid.uuid4().hex[:8]}",
+                    "platform": "slack",
+                    "sender": "sarah.dev",
+                    "title": "Slack: Hey, can you review my PR?",
+                    "content": "Just pushed the new feature implementation, would love your feedback",
+                    "timestamp": (datetime.now() - timedelta(minutes=15)).isoformat(),
+                    "type": "message",
+                    "priority": "medium",
+                    "status": "unread",
+                    "origin": "mock",
+                    "origin_detail": "slack api simulation"
+                },
+                {
+                    "id": f"slack_real_{uuid.uuid4().hex[:8]}",
+                    "platform": "slack",
+                    "sender": "alerts-bot",
+                    "title": "Slack: Production Alert",
+                    "content": "CPU usage spike detected on server-prod-01",
+                    "timestamp": (datetime.now() - timedelta(minutes=30)).isoformat(),
+                    "type": "alert",
+                    "priority": "high",
+                    "status": "unread",
+                    "origin": "mock",
+                    "origin_detail": "slack api simulation"
+                },
+                {
+                    "id": f"system_{uuid.uuid4().hex[:8]}",
+                    "platform": "system",
+                    "sender": "backend",
+                    "title": "Server Error",
+                    "content": "Database connection failed",
+                    "timestamp": (datetime.now() - timedelta(minutes=1)).isoformat(),
+                    "type": "alert",
+                    "priority": "high",
+                    "status": "unread",
+                    "origin": "mock",
+                    "origin_detail": "system status simulation"
+                }
+            ]
+            logger.info("Returning mock notifications (no integrations connected)")
+            return mock_real_notifications
+
+        # If integrations exist, delegate to integration service (placeholder)
+        service = NotificationService(db)
+        # Could be replaced by real fetch using stored tokens
+        return []
     except Exception as e:
-        logger.error(f"Error fetching real notifications: {e}")
+        logger.error(f"Error fetching notifications: {e}")
         return []
 
 @router.get("/stream", response_class=StreamingResponse)

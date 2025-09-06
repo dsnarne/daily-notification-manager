@@ -160,6 +160,7 @@
             margin-left: 10px;
         }
         .platform-email { background-color: #e3f2fd; color: #1976d2; }
+        .platform-gmail { background-color: #e3f2fd; color: #1976d2; }
         .platform-slack { background-color: #f3e5f5; color: #7b1fa2; }
         .platform-teams { background-color: #e8f5e8; color: #388e3c; }
         .platform-webhook { background-color: #fff3e0; color: #f57c00; }
@@ -339,7 +340,9 @@
 
             <!-- Priority Notifications Section -->
             <div class="section">
-                <h2>📋 Notifications by Priority</h2>
+                <h2>📋 Notifications by Priority <span style="font-size:.8em;color:#6b7280;">(<span id="todayCount">0</span> today)</span>
+                    <span style="font-size:.8em;color:#6b7280;float:right;">Active integrations: <span id="activeIntegrations">0</span></span>
+                </h2>
                 
                 <!-- High Priority Notifications -->
                 <div class="priority-section urgent" style="margin-bottom: 20px;">
@@ -435,13 +438,32 @@
                 loadNotifications()
             ]);
             updateStats();
+            updateTodayCount();
         }
 
         // Load integrations
         async function loadIntegrations() {
             try {
-                const response = await fetch('/api/v1/integrations/');
-                integrations = await response.json();
+                // Use local mock data until a real integration is added
+                const mock = [
+                    {
+                        id: 1,
+                        platform: 'email',
+                        name: 'Gmail Integration',
+                        config: { provider: 'gmail' },
+                        is_active: true
+                    },
+                    {
+                        id: 2,
+                        platform: 'slack',
+                        name: 'Slack Workspace',
+                        config: { workspace: 'company' },
+                        is_active: true
+                    }
+                ];
+                integrations = mock;
+                const ai = document.getElementById('activeIntegrations');
+                if (ai) ai.textContent = 0; // show 0 until an integration is actually connected
                 displayIntegrations();
             } catch (error) {
                 console.error('Error loading integrations:', error);
@@ -655,9 +677,12 @@
                 sidebarContainer.innerHTML = '<p>No recent notifications</p>';
             } else {
                 sidebarContainer.innerHTML = recent.map(notification => `
-                    <div class="notification-item-small">
-                        <h4>${notification.title}</h4>
-                        <p><small>${new Date(notification.timestamp).toLocaleString()}</small></p>
+                    <div class="notification-item-small" style="padding:6px 0;border-bottom:1px solid #eee;">
+                        <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;">
+                            <h4 style="margin:0;font-size:0.95em;flex:1;">${notification.title}</h4>
+                            <span class="platform-badge platform-${notification.platform || 'unknown'}">${(notification.platform||'').toString()}</span>
+                        </div>
+                        <p style="margin:4px 0 0 0;"><small>${new Date(notification.timestamp || notification.time || Date.now()).toLocaleString()}</small></p>
                     </div>
                 `).join('');
             }
@@ -696,6 +721,10 @@
                             <span class="notification-sender">From: ${notification.sender}</span>
                             <span class="notification-time">${notification.time}</span>
                         </div>
+                        ${notification.origin ? `
+                        <div class="notification-ai-decision" style="margin-top:8px;">
+                            <strong>Source:</strong> ${notification.origin}${notification.origin_detail ? ` — ${notification.origin_detail}` : ''}
+                        </div>` : ''}
                         ${notification.classification ? `
                             <div class="notification-ai-decision">
                                 <strong>AI Decision:</strong> ${notification.classification.reasoning}
@@ -786,6 +815,17 @@
             document.getElementById('totalIntegrations').textContent = integrations.length;
             document.getElementById('totalRules').textContent = rules.length;
             document.getElementById('totalNotifications').textContent = notifications.length;
+        }
+
+        function updateTodayCount() {
+            const today = new Date();
+            const start = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+            const count = notifications.filter(n => {
+                const t = new Date(n.timestamp || n.time || n.created_at || Date.now());
+                return t >= start;
+            }).length;
+            const el = document.getElementById('todayCount');
+            if (el) el.textContent = count;
         }
 
         // Main Context Functions

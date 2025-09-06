@@ -43,6 +43,8 @@ class Settings(BaseSettings):
     
     # Dynamic base URL configuration
     base_url: str = ""  # Will be auto-detected or set via environment
+    # External frontend URL (Next.js) to redirect root traffic
+    frontend_url: str = ""
     
     # Anthropic API
     anthropic_api_key: str = ""

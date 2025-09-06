@@ -6,7 +6,7 @@ DaiLY Notification Manager - FastAPI Server
 import uvicorn
 from fastapi import FastAPI, HTTPException, Request, Depends
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 import logging
 import subprocess
@@ -19,6 +19,7 @@ from app.services.integration_service import IntegrationService
 from app.services.notification_service import NotificationService
 from app.services.user_service import UserService
 from app.core.database import get_db
+from app.core.config import settings
 from app.models.schemas import IntegrationCreate, IntegrationUpdate, NotificationRuleCreate, NotificationRuleUpdate
 from app.api.v1.api import api_router
 
@@ -122,9 +123,11 @@ integration_service = MockIntegrationService()
 notification_service = MockNotificationService()
 user_service = MockUserService()
 
-@app.get("/", response_class=HTMLResponse)
-async def dashboard(request: Request):
-    """Serve the main dashboard"""
+@app.get("/")
+async def root_redirect(request: Request):
+    """Redirect root traffic to external frontend if configured, else serve dashboard."""
+    if settings.frontend_url:
+        return RedirectResponse(url=settings.frontend_url)
     return templates.TemplateResponse("dashboard.html", {"request": request})
 
 @app.get("/dashboard", response_class=HTMLResponse)
