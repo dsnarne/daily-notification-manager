@@ -125,12 +125,13 @@ user_service = MockUserService()
 @app.get("/", response_class=HTMLResponse)
 async def dashboard(request: Request):
     """Serve the main dashboard"""
-    return templates.TemplateResponse("dashboard.html", {"request": request})
+    return templates.TemplateResponse("dashboard_enhanced.html", {"request": request})
 
 @app.get("/dashboard", response_class=HTMLResponse)
 async def dashboard_legacy(request: Request):
     """Serve the legacy dashboard"""
     return templates.TemplateResponse("dashboard.html", {"request": request})
+
 
 @app.get("/api")
 async def root():
@@ -300,7 +301,7 @@ async def test_integration(integration_id: str):
 if __name__ == "__main__":
     logger.info("Starting DaiLY Notification Manager...")
     logger.info("API documentation available at: http://localhost:8000/docs")
-
+    
     uvicorn.run(
         "main:app",
         host="0.0.0.0",

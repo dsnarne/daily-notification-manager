@@ -264,6 +264,7 @@ env/
 .env.development
 .env.test
 .env.production
+.env.railway
 
 # IDE specific files
 .vscode/

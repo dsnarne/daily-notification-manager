@@ -59,17 +59,13 @@ class NotificationScheduler:
         self.executor.shutdown(wait=True)
         
     def _schedule_periodic_tasks(self):
-        """Schedule periodic notification checks"""
-        # Check notifications every minute
-        schedule.every(1).minutes.do(self._check_all_integrations)
+        """Schedule periodic notification checks - DISABLED: Now using Composio webhooks"""
+        # DISABLED: Polling replaced with Composio webhooks
+        # schedule.every(1).minutes.do(self._check_all_integrations)
+        # schedule.every(5).minutes.do(self._process_notification_rules)
+        # schedule.every(1).hour.do(self._cleanup_old_notifications)
         
-        # Process notification rules every 5 minutes
-        schedule.every(5).minutes.do(self._process_notification_rules)
-        
-        # Clean up old notifications every hour
-        schedule.every(1).hour.do(self._cleanup_old_notifications)
-        
-        logger.info("Scheduled periodic tasks")
+        logger.info("Scheduler disabled - using Composio webhooks instead of polling")
         
     async def _scheduler_loop(self):
         """Main scheduler loop"""

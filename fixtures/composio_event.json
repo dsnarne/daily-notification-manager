@@ -1,0 +1,34 @@
+{
+  "userId": "550e8400-e29b-41d4-a716-446655440000",
+  "provider": "gmail",
+  "triggerType": "email_received",
+  "data": {
+    "messageId": "msg_123456789",
+    "threadId": "thread_987654321",
+    "subject": "Important: Server Alert - High CPU Usage",
+    "from": "alerts@monitoring.company.com",
+    "to": "devops@company.com",
+    "date": "2024-01-15T10:30:00Z",
+    "snippet": "CPU usage has exceeded 90% for the past 5 minutes. Immediate attention required.",
+    "labels": ["INBOX", "IMPORTANT", "UNREAD"],
+    "priority": "high",
+    "attachments": [
+      {
+        "filename": "cpu_usage_report.pdf",
+        "mimeType": "application/pdf",
+        "size": 245760
+      }
+    ],
+    "metadata": {
+      "importance": "high",
+      "category": "system_alert",
+      "source": "monitoring_system"
+    }
+  },
+  "webhookMetadata": {
+    "triggerId": "trigger_gmail_001",
+    "subscriptionId": "sub_123456",
+    "timestamp": "2024-01-15T10:30:15Z",
+    "version": "1.0"
+  }
+}

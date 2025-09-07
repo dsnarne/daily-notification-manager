@@ -1,0 +1,11 @@
+# Ignore Node.js files for Python deployment
+src/
+composio-triggers/
+*.ts
+*.js
+tsconfig.json
+jest.config.js
+package.json
+package-lock.json
+yarn.lock
+node_modules/
