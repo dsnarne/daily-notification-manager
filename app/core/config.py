@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     
     # Security
     secret_key: str = "your-secret-key-here"
+    algorithm: str = "HS256"
     access_token_expire_minutes: int = 30
     
     # Gmail MCP Server settings
@@ -54,6 +55,10 @@ class Settings(BaseSettings):
     google_token_url: str = "https://oauth2.googleapis.com/token"
     slack_oauth_url: str = "https://slack.com/oauth/v2/authorize"
     slack_token_url: str = "https://slack.com/api/oauth.v2.access"
+    
+    # Composio settings (webhook processing only)
+    composio_api_key: str = ""
+    composio_webhook_secret: str = ""
     
     # Scheduler settings
     notification_check_interval: int = 60  # seconds

@@ -39,15 +39,43 @@ class BaseSchema(BaseModel):
 
 # User schemas
 class UserBase(BaseSchema):
-    username: str = Field(..., min_length=3, max_length=50)
     email: EmailStr
+    name: str = Field(..., min_length=2, max_length=100)
 
 class UserCreate(UserBase):
     password: str = Field(..., min_length=8)
 
 class UserUpdate(BaseSchema):
-    username: Optional[str] = Field(None, min_length=3, max_length=50)
+    name: Optional[str] = Field(None, min_length=2, max_length=100)
     email: Optional[EmailStr] = None
+
+class UserResponse(BaseSchema):
+    id: str
+    email: str
+    name: str
+    created_at: datetime
+    access_token: Optional[str] = None
+
+# OAuth Token schemas
+class OAuthTokenBase(BaseSchema):
+    provider: str = Field(..., description="OAuth provider (gmail, slack, etc.)")
+    provider_account_id: str = Field(..., description="Provider-specific account ID")
+    access_token: str = Field(..., description="OAuth access token")
+    refresh_token: Optional[str] = Field(None, description="OAuth refresh token")
+    token_expires_at: Optional[datetime] = Field(None, description="Token expiration time")
+    scope: Optional[str] = Field(None, description="OAuth scopes")
+    metadata: Optional[Dict[str, Any]] = Field(None, description="Additional provider data")
+
+class OAuthTokenCreate(OAuthTokenBase):
+    pass
+
+class OAuthTokenResponse(BaseSchema):
+    id: str
+    user_id: str
+    provider: str
+    provider_account_id: str
+    created_at: datetime
+    updated_at: datetime
     is_active: Optional[bool] = None
 
 class User(UserBase):
