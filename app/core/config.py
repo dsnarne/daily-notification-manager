@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     
     # Security
     secret_key: str = "your-secret-key-here"
+    algorithm: str = "HS256"
     access_token_expire_minutes: int = 30
     
     # Gmail MCP Server settings
@@ -41,6 +42,20 @@ class Settings(BaseSettings):
     
     # Anthropic API
     anthropic_api_key: str = ""
+    
+    # Composio settings (webhook processing only)
+    composio_api_key: str = ""
+    composio_webhook_secret: str = ""
+    
+    # Direct Gmail OAuth settings
+    gmail_client_id: str = ""
+    gmail_client_secret: str = ""
+    gmail_redirect_uri: str = "http://localhost:8000/api/v1/oauth/gmail/callback"
+    
+    # Direct Slack OAuth settings
+    slack_client_id: str = ""
+    slack_client_secret: str = ""
+    slack_redirect_uri: str = "http://localhost:8000/api/v1/oauth/slack/callback"
     
     # Scheduler settings
     notification_check_interval: int = 60  # seconds

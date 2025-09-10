@@ -8,7 +8,8 @@ from sqlalchemy.orm import Session
 from datetime import datetime
 
 from ..models.schemas import (
-    UserCreate, UserUpdate, User,
+    UserCreate, UserUpdate, User, UserResponse,
+    OAuthTokenCreate, OAuthTokenResponse,
     NotificationPreferenceCreate, NotificationPreferenceUpdate, NotificationPreference
 )
 
@@ -20,15 +21,17 @@ class UserService:
     def __init__(self, db: Session):
         self.db = db
     
-    async def create_user(self, user: UserCreate) -> Dict[str, Any]:
+    def create_user(self, email: str, name: str, password_hash: str) -> Dict[str, Any]:
         """Create a new user account"""
         try:
-            # TODO: Hash password and save to database
+            # TODO: Implement actual database operations
             # For now, return mock data
+            import uuid
             return {
-                "id": 1,
-                "username": user.username,
-                "email": user.email,
+                "id": str(uuid.uuid4()),
+                "email": email,
+                "name": name,
+                "password_hash": password_hash,
                 "is_active": True,
                 "created_at": datetime.utcnow(),
                 "updated_at": None
@@ -37,6 +40,78 @@ class UserService:
         except Exception as e:
             logger.error(f"Failed to create user: {e}")
             raise
+    
+    def get_user_by_id(self, user_id: str) -> Optional[Dict[str, Any]]:
+        """Get user by ID"""
+        try:
+            # TODO: Query database
+            # For now, return mock data
+            return {
+                "id": user_id,
+                "email": "user@example.com",
+                "name": "Test User",
+                "is_active": True,
+                "created_at": datetime.utcnow()
+            }
+        except Exception as e:
+            logger.error(f"Failed to get user by ID: {e}")
+            return None
+    
+    def get_user_by_email(self, email: str) -> Optional[Dict[str, Any]]:
+        """Get user by email"""
+        try:
+            # TODO: Query database
+            # For now, return None (user not found)
+            return None
+        except Exception as e:
+            logger.error(f"Failed to get user by email: {e}")
+            return None
+    
+    def upsert_oauth_token(self, user_id: str, provider: str, provider_account_id: str, 
+                          access_token: str, refresh_token: Optional[str] = None,
+                          token_expires_at: Optional[datetime] = None, scope: Optional[str] = None,
+                          metadata: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """Store or update OAuth tokens for a user"""
+        try:
+            # TODO: Implement actual database operations
+            # For now, return mock data
+            import uuid
+            return {
+                "id": str(uuid.uuid4()),
+                "user_id": user_id,
+                "provider": provider,
+                "provider_account_id": provider_account_id,
+                "access_token": access_token,
+                "refresh_token": refresh_token,
+                "token_expires_at": token_expires_at,
+                "scope": scope,
+                "metadata": metadata,
+                "created_at": datetime.utcnow(),
+                "updated_at": datetime.utcnow()
+            }
+        except Exception as e:
+            logger.error(f"Failed to upsert OAuth token: {e}")
+            raise
+    
+    def get_user_oauth_tokens(self, user_id: str) -> List[Dict[str, Any]]:
+        """Get all OAuth tokens for a user"""
+        try:
+            # TODO: Query database
+            # For now, return empty list
+            return []
+        except Exception as e:
+            logger.error(f"Failed to get user OAuth tokens: {e}")
+            return []
+    
+    def delete_oauth_token(self, token_id: str, user_id: str) -> bool:
+        """Delete OAuth token"""
+        try:
+            # TODO: Implement actual database operations
+            # For now, return True
+            return True
+        except Exception as e:
+            logger.error(f"Failed to delete OAuth token: {e}")
+            return False
     
     async def list_users(self) -> List[Dict[str, Any]]:
         """List all users"""

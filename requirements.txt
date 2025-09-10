@@ -1,14 +1,13 @@
 # Core dependencies
-fastapi>=0.115.2,<0.116
+fastapi==0.104.1
 uvicorn==0.24.0
 pydantic>=2.7.0,<3.0.0
 pydantic-settings>=2.5.2
 python-dotenv==1.0.0
-httpx>=0.28.1
+httpx==0.25.2
 asyncio-mqtt==0.16.1
 email-validator==2.1.0
 jinja2>=3.1,<4
-mcp>=1.12.0,<2
 
 
 # Email APIs
@@ -38,6 +37,7 @@ alembic==1.13.1
 python-jose==3.3.0
 passlib==1.7.4
 bcrypt==4.1.2
+PyJWT==2.8.0
 
 # Utilities
 schedule==1.2.0
