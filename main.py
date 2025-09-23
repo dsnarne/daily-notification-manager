@@ -6,8 +6,9 @@ DaiLY Notification Manager - FastAPI Server
 import uvicorn
 from fastapi import FastAPI, HTTPException, Request, Depends
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, JSONResponse
-from fastapi.templating import Jinja2Templates
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
+from starlette.responses import FileResponse
 import logging
 import subprocess
 from typing import List, Optional
@@ -21,6 +22,9 @@ from app.services.user_service import UserService
 from app.core.database import get_db
 from app.models.schemas import IntegrationCreate, IntegrationUpdate, NotificationRuleCreate, NotificationRuleUpdate
 from app.api.v1.api import api_router
+from app.api.v1 import mcp_public
+from app.api.v1 import mcp_events
+from app.api.v1 import preferences as preferences_v1
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
@@ -44,10 +48,15 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Templates
-templates = Jinja2Templates(directory="app/templates")
-# Mount API router under /api  
+# Mount API router under /api/v1
 app.include_router(api_router, prefix="/api/v1")
+# Public MCP endpoints for demo compatibility (no Anthropic)
+app.include_router(mcp_public.router, prefix="/api/mcp", tags=["mcp-public"]) 
+app.include_router(mcp_events.router, prefix="/api/mcp", tags=["mcp-events"]) 
+app.include_router(preferences_v1.router, prefix="/api/preferences", tags=["preferences"]) 
+
+# Serve built React app (frontend/dist)
+app.mount("/assets", StaticFiles(directory="frontend/dist/assets"), name="assets")
 
 # Initialize services (using mock services for now)
 # TODO: Replace with real database services when database is fully implemented
@@ -123,14 +132,29 @@ notification_service = MockNotificationService()
 user_service = MockUserService()
 
 @app.get("/", response_class=HTMLResponse)
-async def dashboard(request: Request):
-    """Serve the main dashboard"""
-    return templates.TemplateResponse("dashboard_enhanced.html", {"request": request})
+async def serve_react_index():
+    """Serve React index.html"""
+    return FileResponse("frontend/dist/index.html")
 
-@app.get("/dashboard", response_class=HTMLResponse)
-async def dashboard_legacy(request: Request):
-    """Serve the legacy dashboard"""
-    return templates.TemplateResponse("dashboard.html", {"request": request})
+# Gmail auth aliases for demo compatibility
+@app.get("/api/v1/auth/google")
+async def gmail_auth_alias():
+    return RedirectResponse(url="/api/v1/oauth/gmail/authorize")
+
+@app.get("/api/v1/auth/google/callback")
+async def gmail_auth_callback_alias(request: Request):
+    target = "/api/v1/oauth/gmail/callback"
+    q = request.url.query
+    if q:
+        target = f"{target}?{q}"
+    return RedirectResponse(url=target)
+
+# SPA fallback for client-side routes (exclude API and docs) - must be LAST
+@app.get("/{full_path:path}", response_class=HTMLResponse)
+async def spa_fallback(full_path: str):
+    if full_path.startswith("api") or full_path in {"docs", "redoc", "openapi.json"}:
+        raise HTTPException(status_code=404, detail="Not Found")
+    return FileResponse("frontend/dist/index.html")
 
 
 @app.get("/api")

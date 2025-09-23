@@ -2,7 +2,8 @@
 Composio OAuth integration endpoints
 """
 
-from fastapi import APIRouter, HTTPException, Depends, Query
+from fastapi import APIRouter, HTTPException, Depends, Query, Request
+from fastapi import Response
 from fastapi.responses import RedirectResponse
 from typing import Dict, Any, Optional
 import logging
@@ -11,6 +12,7 @@ import json
 from urllib.parse import urlencode
 
 from ...core.config import settings
+from ...core.session_store import set_session_token
 from .auth import get_current_user
 
 logger = logging.getLogger(__name__)
@@ -22,70 +24,92 @@ GMAIL_TOKEN_URL = "https://oauth2.googleapis.com/token"
 SLACK_OAUTH_BASE_URL = "https://slack.com/oauth/v2/authorize"
 SLACK_TOKEN_URL = "https://slack.com/api/oauth.v2.access"
 
-@router.get("/oauth/gmail/authorize")
-async def authorize_gmail(current_user = Depends(get_current_user)):
+@router.get("/auth/google")
+async def auth_google_alias():
+    return RedirectResponse(url="/api/v1/oauth/gmail/authorize")
+
+@router.get("/gmail/authorize")
+async def authorize_gmail(request: Request):
     """Initiate Gmail OAuth flow directly with Google"""
     try:
+        # Guard: only proceed if real credentials are present
+        if not settings.gmail_client_id or "__PUT_GOOGLE_OAUTH_WEB_CLIENT_ID__" in settings.gmail_client_id:
+            return RedirectResponse(url=f"{settings.frontend_url or '/'}?error=gmail_oauth_unconfigured")
+        if not settings.gmail_client_secret or "__PUT_GOOGLE_OAUTH_WEB_CLIENT_SECRET__" in settings.gmail_client_secret:
+            return RedirectResponse(url=f"{settings.frontend_url or '/'}?error=gmail_oauth_unconfigured")
+        if not settings.gmail_redirect_uri:
+            return RedirectResponse(url=f"{settings.frontend_url or '/'}?error=gmail_redirect_missing")
+
         # Direct Google OAuth URL for Gmail
         oauth_params = {
-            "client_id": settings.GMAIL_CLIENT_ID,
-            "redirect_uri": f"{settings.RAILWAY_PUBLIC_DOMAIN}/api/v1/oauth/gmail/callback",
+            "client_id": settings.gmail_client_id,
+            "redirect_uri": settings.gmail_redirect_uri,
             "response_type": "code",
             "scope": "https://www.googleapis.com/auth/gmail.readonly",
-            "state": f"gmail_{current_user['id']}",  # Include user ID in state
+            "state": "gmail_public",  # Temporary public flow
             "access_type": "offline",
             "prompt": "consent"
         }
         
         oauth_url = f"{GMAIL_OAUTH_BASE_URL}?" + urlencode(oauth_params)
-        
-        return RedirectResponse(url=oauth_url)
+
+        # Ensure dev session cookie exists before redirect so callback can bind tokens
+        resp = RedirectResponse(url=oauth_url)
+        if not request.cookies.get("dnm_session"):
+            import uuid
+            resp.set_cookie(key="dnm_session", value=str(uuid.uuid4()), httponly=False, samesite="Lax")
+        return resp
         
     except Exception as e:
         logger.error(f"Error initiating Gmail OAuth: {e}")
         raise HTTPException(status_code=500, detail="Failed to initiate Gmail OAuth")
 
-@router.get("/oauth/slack/authorize")
-async def authorize_slack(current_user = Depends(get_current_user)):
+@router.get("/slack/authorize")
+async def authorize_slack(request: Request):
     """Initiate Slack OAuth flow directly with Slack"""
     try:
         # Direct Slack OAuth URL
         oauth_params = {
-            "client_id": settings.SLACK_CLIENT_ID,
-            "redirect_uri": f"{settings.RAILWAY_PUBLIC_DOMAIN}/api/v1/oauth/slack/callback",
+            "client_id": settings.slack_client_id,
+            "redirect_uri": settings.slack_redirect_uri,
             "scope": "channels:read,chat:read,users:read",
-            "state": f"slack_{current_user['id']}",  # Include user ID in state
+            "state": "slack_public",  # Temporary public flow
             "user_scope": "channels:read,chat:read,users:read"
         }
         
         oauth_url = f"{SLACK_OAUTH_BASE_URL}?" + urlencode(oauth_params)
-        
-        return RedirectResponse(url=oauth_url)
+
+        # Ensure dev session cookie exists before redirect so callback can bind tokens
+        resp = RedirectResponse(url=oauth_url)
+        if not request.cookies.get("dnm_session"):
+            import uuid
+            resp.set_cookie(key="dnm_session", value=str(uuid.uuid4()), httponly=False, samesite="Lax")
+        return resp
         
     except Exception as e:
         logger.error(f"Error initiating Slack OAuth: {e}")
         raise HTTPException(status_code=500, detail="Failed to initiate Slack OAuth")
 
-@router.get("/oauth/gmail/callback")
+@router.get("/gmail/callback")
 async def gmail_oauth_callback(
+    request: Request,
     code: str = Query(...),
-    state: str = Query(...),
-    current_user = Depends(get_current_user)
+    state: str = Query(...)
 ):
     """Handle Gmail OAuth callback"""
     try:
         # Extract user ID from state
-        if not state.startswith("gmail_"):
+        if not state.startswith("gmail_") and state != "gmail_public":
             raise HTTPException(status_code=400, detail="Invalid state parameter")
         
-        user_id = state.replace("gmail_", "")
+        user_id = state.replace("gmail_", "") if state != "gmail_public" else "public"
         
         # Exchange code for tokens with Google
         token_data = await exchange_gmail_code_for_tokens(code)
         
         # Store tokens in database
-        from ..services.user_service import UserService
-        from ..core.database import get_db
+        from ...services.user_service import UserService
+        from ...core.database import get_db
         
         db = next(get_db())
         user_service = UserService(db)
@@ -100,40 +124,46 @@ async def gmail_oauth_callback(
             scope=token_data.get("scope"),
             metadata=token_data.get("metadata", {})
         )
+        # Save into ephemeral session store for this run using the browser session id cookie
+        session_id = request.cookies.get("dnm_session") or user_id or "public"
+        set_session_token(session_id, "gmail", {
+            "access_token": token_data.get("access_token"),
+            "email": token_data.get("email")
+        })
         
         # Create Composio trigger subscription
         await create_composio_trigger_subscription(user_id, "gmail", "email_received")
         
-        return {
-            "message": "Gmail integration successful",
-            "oauth_token_id": oauth_token["id"],
-            "provider": "gmail"
-        }
+        # Prefer redirect back to frontend UI after success
+        if settings.frontend_url:
+            target = f"{settings.frontend_url}/?connected=gmail"
+            return RedirectResponse(url=target)
+        return {"message": "Gmail integration successful", "oauth_token_id": oauth_token["id"], "provider": "gmail"}
         
     except Exception as e:
         logger.error(f"Error handling Gmail OAuth callback: {e}")
         raise HTTPException(status_code=500, detail="Failed to complete Gmail OAuth")
 
-@router.get("/oauth/slack/callback")
+@router.get("/slack/callback")
 async def slack_oauth_callback(
+    request: Request,
     code: str = Query(...),
-    state: str = Query(...),
-    current_user = Depends(get_current_user)
+    state: str = Query(...)
 ):
     """Handle Slack OAuth callback"""
     try:
         # Extract user ID from state
-        if not state.startswith("slack_"):
+        if not state.startswith("slack_") and state != "slack_public":
             raise HTTPException(status_code=400, detail="Invalid state parameter")
         
-        user_id = state.replace("slack_", "")
+        user_id = state.replace("slack_", "") if state != "slack_public" else "public"
         
         # Exchange code for tokens with Slack
         token_data = await exchange_slack_code_for_tokens(code)
         
         # Store tokens in database
-        from ..services.user_service import UserService
-        from ..core.database import get_db
+        from ...services.user_service import UserService
+        from ...core.database import get_db
         
         db = next(get_db())
         user_service = UserService(db)
@@ -148,15 +178,20 @@ async def slack_oauth_callback(
             scope=token_data.get("scope"),
             metadata=token_data.get("metadata", {})
         )
+        # Save into ephemeral session store for this run using the browser session id cookie
+        session_id = request.cookies.get("dnm_session") or user_id or "public"
+        set_session_token(session_id, "slack", {
+            "access_token": token_data.get("access_token"),
+        })
         
         # Create Composio trigger subscription
         await create_composio_trigger_subscription(user_id, "slack", "message_received")
         
-        return {
-            "message": "Slack integration successful",
-            "oauth_token_id": oauth_token["id"],
-            "provider": "slack"
-        }
+        # Prefer redirect back to frontend UI after success
+        if settings.frontend_url:
+            target = f"{settings.frontend_url}/?connected=slack"
+            return RedirectResponse(url=target)
+        return {"message": "Slack integration successful", "oauth_token_id": oauth_token["id"], "provider": "slack"}
         
     except Exception as e:
         logger.error(f"Error handling Slack OAuth callback: {e}")
@@ -169,11 +204,11 @@ async def exchange_gmail_code_for_tokens(code: str) -> Dict[str, Any]:
             response = await client.post(
                 GMAIL_TOKEN_URL,
                 data={
-                    "client_id": settings.GMAIL_CLIENT_ID,
-                    "client_secret": settings.GMAIL_CLIENT_SECRET,
+                    "client_id": settings.gmail_client_id,
+                    "client_secret": settings.gmail_client_secret,
                     "code": code,
                     "grant_type": "authorization_code",
-                    "redirect_uri": f"{settings.RAILWAY_PUBLIC_DOMAIN}/api/v1/oauth/gmail/callback"
+                    "redirect_uri": settings.gmail_redirect_uri
                 }
             )
             
@@ -206,10 +241,10 @@ async def exchange_slack_code_for_tokens(code: str) -> Dict[str, Any]:
             response = await client.post(
                 SLACK_TOKEN_URL,
                 data={
-                    "client_id": settings.SLACK_CLIENT_ID,
-                    "client_secret": settings.SLACK_CLIENT_SECRET,
+                    "client_id": settings.slack_client_id,
+                    "client_secret": settings.slack_client_secret,
                     "code": code,
-                    "redirect_uri": f"{settings.RAILWAY_PUBLIC_DOMAIN}/api/v1/oauth/slack/callback"
+                    "redirect_uri": settings.slack_redirect_uri
                 }
             )
             

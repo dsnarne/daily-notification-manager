@@ -4,9 +4,15 @@ Configuration settings for DaiLY Notification Manager
 
 import os
 from typing import List, Dict, Any
-from pydantic_settings import BaseSettings
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Settings(BaseSettings):
+    # Pydantic v2 settings configuration: load from .env and ignore unknown keys
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        case_sensitive=False,
+        extra="ignore",
+    )
     
     """Application settings"""
     # Application
@@ -17,6 +23,7 @@ class Settings(BaseSettings):
     # Server
     host: str = "0.0.0.0"
     port: int = 8000
+    frontend_url: str = ""
     
     # Database
     database_url: str = "sqlite:///./daily.db"
@@ -43,9 +50,22 @@ class Settings(BaseSettings):
     # Anthropic API
     anthropic_api_key: str = ""
     
+    # MCP Configuration IDs
+    mcp_gmail_config_id: str = ""
+    mcp_slack_config_id: str = ""
+    
     # Composio settings (webhook processing only)
     composio_api_key: str = ""
     composio_webhook_secret: str = ""
+    # Optional Composio project/account identifiers
+    composio_project_id: str = ""
+    composio_gmail_account_id: str = ""
+    composio_slack_account_id: str = ""
+
+    # Supabase
+    supabase_url: str = ""
+    supabase_anon_key: str = ""
+    supabase_service_role_key: str = ""
     
     # Direct Gmail OAuth settings
     gmail_client_id: str = ""
@@ -64,11 +84,11 @@ class Settings(BaseSettings):
     email_providers: Dict[str, Dict[str, Any]] = {
         "gmail": {
             "scopes": ["https://www.googleapis.com/auth/gmail.readonly", "https://www.googleapis.com/auth/gmail.send"],
-            "redirect_uri": "http://localhost:8000/auth/gmail/callback"
+            "redirect_uri": "http://localhost:8000/api/v1/oauth/gmail/callback"
         },
         "outlook": {
             "scopes": ["https://graph.microsoft.com/Mail.Read", "https://graph.microsoft.com/Mail.Send"],
-            "redirect_uri": "http://localhost:8000/auth/outlook/callback"
+            "redirect_uri": "http://localhost:8000/api/v1/oauth/outlook/callback"
         }
     }
     
@@ -98,9 +118,24 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     log_format: str = "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
     
-    class Config:
-        env_file = ".env"
-        case_sensitive = False
+    # Compatibility aliases for legacy uppercase settings usage in the codebase
+    @property
+    def SECRET_KEY(self) -> str:
+        return self.secret_key
+
+    @property
+    def ALGORITHM(self) -> str:
+        return self.algorithm
+
+    @property
+    def ACCESS_TOKEN_EXPIRE_MINUTES(self) -> int:
+        return self.access_token_expire_minutes
+
+    @property
+    def COMPOSIO_WEBHOOK_SECRET(self) -> str:
+        return self.composio_webhook_secret
+
+    # Note: model_config above supersedes legacy Config for pydantic v2
 
 # Global settings instance
 settings = Settings()

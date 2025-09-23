@@ -2,16 +2,20 @@
 MCP-backed endpoints to surface Gmail, Slack, and Google Calendar data in the frontend
 """
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from typing import Dict, Any, Optional
 import logging
 import asyncio
 import json
 from datetime import datetime, timedelta
 from fastapi.responses import StreamingResponse
+import hmac
+import hashlib
+import httpx
 
 from ...core.mcp_client import MCPCommunicationClient, MCPUserContextClient
 from ...core.event_emitter import notification_emitter
+from ...core.session_store import get_session
 import sys
 import os
 sys.path.append(os.path.join(os.path.dirname(__file__), '../../../'))
@@ -32,8 +36,9 @@ async def gmail_notifications(query: str = "", max_results: int = 20):
             return payload["notifications"]
         return payload or []
     except Exception as e:
+        # Graceful fallback: return empty list instead of 500 so the UI doesn't error
         logger.error(f"gmail_notifications failed: {e}")
-        raise HTTPException(status_code=500, detail=f"Gmail notifications error: {str(e)}")
+        return []
 
 @router.get("/gmail/sender-importance/{sender_email}")
 async def gmail_sender_importance(sender_email: str, days_back: int = 30):
@@ -79,8 +84,9 @@ async def slack_notifications(channel_filter: str = "", max_results: int = 20, s
             return payload["notifications"]
         return payload or []
     except Exception as e:
+        # Graceful fallback: return empty list instead of 500 so the UI doesn't error
         logger.error(f"slack_notifications failed: {e}")
-        raise HTTPException(status_code=500, detail=f"Slack notifications error: {str(e)}")
+        return []
 
 @router.get("/slack/user-importance/{user_id}")
 async def slack_user_importance(user_id: str, days_back: int = 30):
@@ -298,9 +304,8 @@ async def mcp_stream():
                 except asyncio.TimeoutError:
                     # Send heartbeat every 30 seconds to keep connection alive
                     yield f"data: {json.dumps({'source': 'system', 'type': 'heartbeat', 'message': 'Stream active - waiting for events'})}\n\n"
-                    
-                    except Exception as e:
-            logger.error(f"Error in event-driven stream: {e}")
+                except Exception as e:
+                    logger.error(f"Error in event-driven stream: {e}")
                     yield f"event: error\ndata: {json.dumps({'error': str(e)})}\n\n"
         finally:
             # Clean up: remove this stream from the event emitter
@@ -310,6 +315,59 @@ async def mcp_stream():
                 logger.error(f"Error removing stream listener: {e}")
 
     return StreamingResponse(event_generator(), media_type="text/event-stream")
+
+# Live Gmail fetch using session access token (dev convenience)
+@router.get("/gmail/notifications/live")
+async def gmail_notifications_live(request: Request, max_results: int = 10, query: str = ""):
+    try:
+        session_id = request.cookies.get("dnm_session") or "public"
+        session = get_session(session_id)
+        token = (session.get("gmail") or {}).get("access_token")
+        if not token:
+            raise HTTPException(status_code=401, detail="Gmail not connected in this session")
+
+        params = {"maxResults": max_results}
+        if query:
+            params["q"] = query
+
+        messages: list[dict] = []
+        async with httpx.AsyncClient(timeout=10) as client:
+            # List message IDs
+            r = await client.get(
+                "https://gmail.googleapis.com/gmail/v1/users/me/messages",
+                headers={"Authorization": f"Bearer {token}"},
+                params=params,
+            )
+            if r.status_code != 200:
+                raise HTTPException(status_code=400, detail=f"Gmail list failed: {r.text}")
+            data = r.json()
+            for item in (data.get("messages") or [])[:max_results]:
+                mid = item.get("id")
+                if not mid:
+                    continue
+                dr = await client.get(
+                    f"https://gmail.googleapis.com/gmail/v1/users/me/messages/{mid}",
+                    headers={"Authorization": f"Bearer {token}"},
+                    params={"format": "metadata", "metadataHeaders": ["Subject", "From", "Date"]},
+                )
+                if dr.status_code != 200:
+                    continue
+                md = dr.json()
+                headers = {h.get("name"): h.get("value") for h in md.get("payload", {}).get("headers", [])}
+                messages.append({
+                    "id": mid,
+                    "snippet": md.get("snippet"),
+                    "subject": headers.get("Subject", ""),
+                    "from": headers.get("From", ""),
+                    "date": headers.get("Date", ""),
+                })
+
+        return {"messages": messages}
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"gmail_notifications_live error: {e}")
+        raise HTTPException(status_code=500, detail="Failed to fetch Gmail messages")
 
 # Composio event handler
 @router.post("/process-event")
@@ -354,6 +412,45 @@ async def process_composio_event(event: Dict[str, Any]):
     except Exception as e:
         logger.error(f"Error processing Composio event: {e}")
         return {"status": "error", "message": str(e)}
+
+# Composio webhook endpoint (verifies HMAC and forwards to process_composio_event)
+@router.post("/webhook")
+async def composio_webhook(request: Request):
+    try:
+        # Read raw body for signature verification
+        raw_body: bytes = await request.body()
+        signature: str = request.headers.get("x-composio-signature", "")
+
+        # Load secret from settings
+        from ...core.config import settings
+        secret: str = settings.composio_webhook_secret or settings.COMPOSIO_WEBHOOK_SECRET if hasattr(settings, "COMPOSIO_WEBHOOK_SECRET") else ""
+
+        # Verify HMAC if secret present
+        if secret:
+            computed = hmac.new(secret.encode("utf-8"), raw_body, hashlib.sha256).hexdigest()
+            if not hmac.compare_digest(computed, signature or ""):
+                raise HTTPException(status_code=401, detail="Invalid webhook signature")
+
+        # Parse JSON and normalize to process_composio_event format
+        payload = await request.json()
+
+        # Expected fields: userId, provider, payload, oauthTokens (optional)
+        normalized: Dict[str, Any] = {
+            "userId": payload.get("userId") or payload.get("user_id") or payload.get("user") or "",
+            "provider": payload.get("provider") or payload.get("source") or "",
+            "payload": payload.get("payload") or payload.get("data") or payload,
+            "oauthTokens": payload.get("oauthTokens") or payload.get("tokens") or {},
+        }
+
+        # Forward to existing processor
+        result = await process_composio_event(normalized)
+        return result
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Error in composio_webhook: {e}")
+        raise HTTPException(status_code=500, detail="Webhook processing failed")
 
 async def process_gmail_with_user_tokens(access_token: str, payload: Dict[str, Any]):
     """Process Gmail notifications with user-specific OAuth tokens"""
